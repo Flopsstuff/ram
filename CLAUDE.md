@@ -107,13 +107,11 @@ and `vault-mirror` alike), the switch for the bucket is `BUCKET_NAME`.
     the re-embed took (see "Boot-time reindex" below).
     Embeddings now come from the Gemini API, so a re-embed costs API calls rather than CPU;
     the cap stays as a guard in case the provider is switched back to local fastembed.
-  - **`patches/sitecustomize.py` on `PYTHONPATH`** (mounted `./patches:/etc/ram/patches:ro`).
-    Python imports it at startup; it fills the `index` that Gemini's OpenAI-compat endpoint
-    omits on the first embedding (protobuf drops the default `0`). Without it the server's
-    `sorted(..., key=lambda d: d.index)` raises `TypeError` on every batch, and indexing
-    dies. Single-query search would still work, which hides the failure. It is a no-op for
-    responses that carry every index. Remove the file, the mount and `PYTHONPATH` once the
-    upstream fix (`index or 0`) ships in a release.
+  - **No startup patch any more.** Gemini's OpenAI-compat endpoint omits the `index` of the
+    first embedding in a batch; until 6.1.4 that made batch indexing die with `TypeError`, and a
+    mounted `patches/sitecustomize.py` filled it in. Upstream fixed it in 6.1.4 (#2220), so the
+    file, its mount and `PYTHONPATH` are gone. If a `TypeError` on embedding comes back, check
+    the server version before reviving the patch.
 - **`cloudflared`** — the tunnel, **single-origin and configured from the environment alone**:
   `command: tunnel --no-autoupdate run ${CF_TUNNEL_ID}`, `TUNNEL_CRED_CONTENTS` inlined, and
   `TUNNEL_URL=http://proxy:80` set in compose. There is no `--config`, no mounted file and no
@@ -267,7 +265,7 @@ and `vault-mirror` alike), the switch for the bucket is `BUCKET_NAME`.
     `_plug/`, `.silverbullet*`). It is local to the clone and never committed, so those files
     never reach the vault repo or the agents' index. `sync.sh` rewrites it on every start.
     Without git the same files sit in the server's folder, and only
-    `MARKDOWN_VAULT_MCP_EXCLUDE` keeps them away from agents (see Configuration).
+    `MARKDOWN_VAULT_MCP_NO_ACCESS` keeps them away from agents (see Configuration).
   - **Wiki settings come from this repo.** `wiki/space/` (`CONFIG.md`: page tree open on the
     left by default, and a "Log out" command and top-bar button that go to `/sso/logout`,
     since SilverBullet has no login of its own; `Library/wiki-style.md`: fonts) is mounted `:ro` and copied over the wiki's
@@ -416,25 +414,30 @@ is written in two of them, `.env` and `authelia/configuration.yml`; `proxy/nginx
 
 `.env` (all app vars are `MARKDOWN_VAULT_MCP_*`): core vault paths, `BASE_URL=https://<DOMAIN>`
 (the root of the hostname, no path; the OAuth redirect URI is `BASE_URL` + `/auth/callback`),
-**`EXCLUDE`** (besides
-`.obsidian/**`, `.trash/**` and `.git/**` it lists SilverBullet's own files: `CONFIG.md`,
-`Library/**`, `_plug/**`, `.silverbullet*`. Without git the wiki keeps them in the server's
-folder, and this is the only thing that hides them from agents and the index; with git they
+**`NO_ACCESS`** (besides
+the server's default `.*,*/.*`, every dot path, `.silverbullet*` included, it lists SilverBullet's own files: `CONFIG.md`,
+`Library/**`, `_plug/**`. Without git the wiki keeps them in the server's
+folder, and this is the only thing that closes them to agents, the index and the OKF upkeep; with git they
 never reach the server's clone, so the patterns have nothing to match there unless a note in
 the repo uses one of these names), the **embeddings block**
 (`EMBEDDING_PROVIDER=openai` pointed at Google AI Studio: `OPENAI_BASE_URL` = Gemini's
 OpenAI-compat endpoint, `OPENAI_EMBEDDING_MODEL=gemini-embedding-2`, the key in the **bare**
-`OPENAI_API_KEY`, which has no prefix, plus `EMBED_CONTEXT=true`. The choice was made with
-`bench/`; changing provider, model or `EMBED_CONTEXT` forces a full re-embed on the next start),
+`OPENAI_API_KEY`, which has no prefix, plus `EMBED_INPUT=context+fields`, the 7.1+ name for the deprecated `EMBED_CONTEXT=true`. The choice was made with
+`bench/`; changing provider, model or `EMBED_INPUT` forces a full re-embed on the next start),
 the **search tuning** (`DEFAULT_SEARCH_MODE=semantic` and `LENGTH_DOWNWEIGHT_ALPHA=0.01`. The upstream
 alpha of 0.25 divides each score by `1 + 0.25·ln(chunks)` and, with Gemini's narrow score band,
 ranks one-chunk notes above the right answer: top-1 accuracy was 16%, against 98% at 0.01.
 Re-check alpha with `bench/` plus a staging run if the model changes),
-`OKF_MODE=on` (the vault follows the Open Knowledge Format v0.2; a copy of the spec is a plain
+`OKF_MODE=on` (the vault follows the Open Knowledge Format; the root `index.md` declares
+`okf_version` 0.2, but since 7.0 the server reads every bundle by OKF 0.3 rules; a copy of the spec is a plain
 vault note, `reference/okf/SPEC.md`, so MCP-only agents can `read` it: every note has a `type`, `status` is OKF lifecycle only and workflow state
 lives in `state`, `index.md`/`log.md` are reserved. `on` adds ~205 units to the instructions, so
 `INSTRUCTIONS_EXTRA` must stay around 600 units to keep the total under 2,048. `OKF_WRITE` stays
-off: it re-serialises the whole frontmatter on every edit),
+off: it re-serialises the whole frontmatter on every edit. Since 8.0 it only stamps provenance
+anyway; `index.md` upkeep is its own grant (`OKF_MAINTAIN_INDEX` + `OKF_GENERATED_INDEXES`),
+left unset because `okf-maintenance` regenerates the indexes through `okf_generate_index`, which
+works without the grant. `OKF_VERIFY=off` hides `okf_verify`, which 8.0 lists on every writable
+server and which writes review records into the frontmatter),
 the `BEARER_TOKEN`, the **OIDC block** (`OIDC_CONFIG_URL` = `https://<DOMAIN>/sso/.well-known/openid-configuration`,
 `OIDC_CLIENT_ID=ram-brain`, `OIDC_CLIENT_SECRET` = *plaintext* whose pbkdf2 hash is in Authelia's
 config, `OIDC_JWT_SIGNING_KEY` = stable 64-hex, `OIDC_REQUIRED_SCOPES=openid,email`), the
@@ -514,13 +517,16 @@ for the runner (it reads the secret, not git).
   `vault-data` without it. `wiki-sync` enforces this and refuses to start otherwise. Do not
   weaken that check: git + `vault-data` puts a second writer into the server's working tree.
 - **SilverBullet's names are reserved at the vault root**: `CONFIG.md`, `Library/`, `_plug/`,
-  `.silverbullet*`. They are in `MARKDOWN_VAULT_MCP_EXCLUDE`, so a note at such a path is not
-  indexed: it is missing from search, listings and folders. The patterns are anchored at the
-  root (`notes/CONFIG.md` is an ordinary note). `EXCLUDE` is not access control: `read` and
-  `write` with the exact path still work, so an agent that knows the name can open or change
-  the wiki's settings. `EXCLUDE` applies in every mode, but only without git is it
-  load-bearing: there, dropping the four patterns hands the wiki's settings and caches to
-  agents and the index.
+  `.silverbullet*`. They are in `MARKDOWN_VAULT_MCP_NO_ACCESS` (`.silverbullet*` through the
+  default `.*,*/.*`, which a set value replaces and so has to repeat), so the server does not
+  serve them at all: a read answers "not found", a write is refused, and they are out of
+  search, listings, generated indexes and the OKF audit. The patterns are anchored at the root
+  (`notes/CONFIG.md` is an ordinary note) and match in any letter case. `NO_ACCESS` applies in
+  every mode, but only without git is it load-bearing: there, dropping the patterns hands the
+  wiki's settings and caches to agents and the index. Do not move them back to
+  `INDEX_EXCLUDE` (the 8.0 name of `EXCLUDE`): that only hides notes from search, and since 8.0
+  excluded notes show up in generated `index.md` listings and the audit, so the nightly upkeep
+  would list or write into the wiki's folders.
 - **A wiped volume is never mirrored over the bucket, and the two markers (`.mirror-known`,
   `.mirror-restoring`) are not to be created or removed by hand.** Without git the script
   mirrors only a volume that carries `.mirror-known` and restores only into one that has
@@ -548,8 +554,9 @@ for the runner (it reads the secret, not git).
 - **Config-mounted services must be force-recreated to reload.** `docker compose up -d` does NOT
   recreate a container when only a bind-mounted config FILE's contents change, so `deploy.yml`
   force-recreates `authelia` after re-materializing its configs, and
-  `proxy`, `markdown-vault-mcp`, `wiki-sync`, `vault-mirror` + `okf-maintenance` for their
-  bind-mounted `nginx.conf`, patch, sync script, mirror script and upkeep script. A plain
+  `proxy`, `wiki-sync`, `vault-mirror` + `okf-maintenance` for their
+  bind-mounted `nginx.conf`, sync script, mirror script and upkeep script. `markdown-vault-mcp`
+  has no bind-mounted file, so a deploy restarts it only when its image or env changed. A plain
   `up -d` (or editing the file on the host) silently keeps the stale in-memory config.
   `cloudflared` is not in that list any more: its configuration is all env, which compose does
   notice.

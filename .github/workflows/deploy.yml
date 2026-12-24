@@ -44,7 +44,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       # Docker Desktop's `desktop` credential store is tied to the logged-in GUI
       # session. Invoked from the runner's launchd session its helper blocks in
@@ -116,15 +116,12 @@ jobs:
       # `up -d` recreates a container only when its image/env/volume-definition
       # changes — NOT when a bind-mounted config FILE's contents change. authelia
       # reads its config from bind-mounted files that we re-materialize from secrets
-      # every run. markdown-vault-mcp imports ./patches/sitecustomize.py
-      # (bind-mounted) at interpreter start, which compose likewise can't detect as a
-      # change — so a patch-only edit would never reach the running server without a
-      # new image. nginx's config (proxy), the wiki's sync script (wiki-sync) and
+      # every run. nginx's config (proxy), the wiki's sync script (wiki-sync) and
       # the scripts of the bucket mirror (vault-mirror) and the OKF upkeep
       # (okf-maintenance) are bind-mounted the same way.
       # Force-recreate all of them so the freshly written files always take effect.
-      - name: Reload config-mounted services (authelia, proxy, mcp, wiki, mirror, okf)
-        run: docker compose up -d --force-recreate --no-deps authelia proxy markdown-vault-mcp wiki-sync vault-mirror okf-maintenance
+      - name: Reload config-mounted services (authelia, proxy, wiki, mirror, okf)
+        run: docker compose up -d --force-recreate --no-deps authelia proxy wiki-sync vault-mirror okf-maintenance
 
       - name: Prune dangling images
         run: docker image prune -f
