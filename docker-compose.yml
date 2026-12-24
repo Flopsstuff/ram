@@ -210,6 +210,8 @@ services:
       - ${WIKI_VOLUME:-wiki-data}:/data
       - ./wiki/sync.sh:/etc/wiki/sync.sh:ro
       - ./wiki/space:/etc/wiki/space:ro   # wiki settings + style, copied in on start
+      - ./wiki/server:/etc/wiki/server:ro # SilverBullet's server settings, copied in on start
+      - wiki-server:/server
     # On the shared volume a restore from the bucket has to come first.
     depends_on:
       vault-mirror:
@@ -226,21 +228,20 @@ services:
     networks:
       - brain
 
-  # SilverBullet: the browser editor. No auth of its own: it is reachable only
-  # through proxy, which lets in nobody without an Authelia session.
+  # SilverBullet: the browser editor. No accounts of its own (users.json is
+  # {}): it is reachable only through proxy, which lets in nobody without an
+  # Authelia session. Its one space, at /wiki on the vault folder, is in
+  # wiki/server/spaces.json.
   wiki:
-    # Pinned: 3.0 is on the way and moves CONFIG.md to Library/Config.md and
-    # runs space-lua only from Library/. Bump deliberately, after checking
-    # wiki/space/ still applies.
-    image: ghcr.io/silverbulletmd/silverbullet:2.12.1-slim
+    # Pinned: bump deliberately, after checking wiki/space/ and wiki/server/
+    # still apply.
+    image: ghcr.io/silverbulletmd/silverbullet:3.0.1-slim
     restart: unless-stopped
     environment:
-      SB_INDEX_PAGE: README     # the vault has no index.md; open its README
-      SB_URL_PREFIX: /wiki      # served under this path; proxy passes it through unchanged
-      SB_SHELL_BACKEND: "off"    # no server-side shell; proxy blocks it too
-      SB_NAME: ram wiki         # app name in the web manifest (installed PWA)
+      SB_UPDATE_CHECK: "0"      # nobody sees the Dashboard it reports to
     volumes:
-      - ${WIKI_VOLUME:-wiki-data}:/data
+      - wiki-server:/data                   # server settings, search index (not in the vault)
+      - ${WIKI_VOLUME:-wiki-data}:/space    # the vault folder the space works on
     depends_on:
       wiki-sync:
         condition: service_healthy
@@ -257,3 +258,4 @@ volumes:
   app-data:
   authelia-data:   # Authelia SQLite + notifications (must persist across CD git clean)
   wiki-data:       # the wiki's own clone of the vault (SilverBullet + wiki-sync); unused without git
+  wiki-server:     # SilverBullet's data folder: server settings + search index, never in the vault

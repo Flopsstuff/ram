@@ -103,13 +103,15 @@ optional add-ons, both chosen in `.env`:
 - **Without git: the server's own folder.** The wiki and the server share the `vault-data`
   volume and run as the same user. There is no sync step: the wiki reads the files agents write,
   and the server's file watcher indexes your edit within seconds.
-- **Reserved names.** SilverBullet keeps its own files at the vault root: `CONFIG.md`,
-  `Library/`, `_plug/`, `.silverbullet*`. `MARKDOWN_VAULT_MCP_NO_ACCESS` closes them to the server, so
+- **Reserved names.** SilverBullet keeps its own files at the vault root: `Library/`
+  (`CONFIG.md`, `_plug/`, `.silverbullet*` from before 3.0). `MARKDOWN_VAULT_MCP_NO_ACCESS` closes them to the server, so
   agents can neither find nor read them, and with git they never reach the vault repo. Do not give a note one of these
   names: agents would not see it. Without git this exclusion is all that separates the wiki's
   files from the notes.
-- **One login** through Authelia, the same as for MCP OAuth.
-- **Its settings live in this repo**, in `wiki/space/`: the page tree on the left, the fonts,
+- **One login** through Authelia, the same as for MCP OAuth. SilverBullet has no accounts of
+  its own (since 3.0 it runs as a server without accounts, with one open space at `/wiki`).
+- **Its settings live in this repo**, in `wiki/space/` (notes under `Library/`) and
+  `wiki/server/` (SilverBullet's server settings): the page tree on the left, the fonts,
   and a log-out button at the end of the top bar (it leads to `/sso/logout`).
   They are copied in on every start, so change them here, not in the browser.
 
