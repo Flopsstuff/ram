@@ -78,10 +78,14 @@ Copy `.env.example` to `.env` and fill in:
 Leave `AUTH_MODE` unset. With both the bearer token and the OIDC block present, the server
 enables both login paths by itself.
 
-Keep `MARKDOWN_VAULT_MCP_EXCLUDE` as the template has it. Its last four patterns are
-SilverBullet's own files (`CONFIG.md`, `Library/`, `_plug/`, `.silverbullet*`). Without git the
-wiki keeps them in the vault folder itself, and these patterns are what keeps them out of the index and the agents' search results.
-The names are therefore reserved at the vault root: a note at such a path is not indexed.
+Keep `MARKDOWN_VAULT_MCP_NO_ACCESS` as the template has it. `.*,*/.*` is the server's own
+default (every dot path, `.silverbullet*` included), which a set value replaces, so it is
+repeated; the other three patterns are SilverBullet's own files (`CONFIG.md`, `Library/`,
+`_plug/`). Without git the wiki keeps them in the vault folder itself, and these patterns are
+what keeps them away from agents, the index and the nightly OKF upkeep. The names are therefore
+reserved at the vault root: the server does not serve a note at such a path. An `.env` from
+before markdown-vault-mcp 8.0 has `MARKDOWN_VAULT_MCP_EXCLUDE` instead: replace it with the
+`NO_ACCESS` line, and `EMBED_CONTEXT=true` with `EMBED_INPUT=context+fields` (no re-embed).
 
 ### 2.2 Authelia
 

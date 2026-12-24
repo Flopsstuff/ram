@@ -104,9 +104,9 @@ optional add-ons, both chosen in `.env`:
   volume and run as the same user. There is no sync step: the wiki reads the files agents write,
   and the server's file watcher indexes your edit within seconds.
 - **Reserved names.** SilverBullet keeps its own files at the vault root: `CONFIG.md`,
-  `Library/`, `_plug/`, `.silverbullet*`. `MARKDOWN_VAULT_MCP_EXCLUDE` keeps them out of the index, so
-  agents do not find them in search or listings (reading one by its exact path still works), and with git they never reach the vault repo. Do not give a note one of these
-  names: it would not be indexed. Without git this exclusion is all that separates the wiki's
+  `Library/`, `_plug/`, `.silverbullet*`. `MARKDOWN_VAULT_MCP_NO_ACCESS` closes them to the server, so
+  agents can neither find nor read them, and with git they never reach the vault repo. Do not give a note one of these
+  names: agents would not see it. Without git this exclusion is all that separates the wiki's
   files from the notes.
 - **One login** through Authelia, the same as for MCP OAuth.
 - **Its settings live in this repo**, in `wiki/space/`: the page tree on the left, the fonts,
@@ -115,10 +115,11 @@ optional add-ons, both chosen in `.env`:
 
 ### What agents are told
 
-- **The vault follows the [Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) (OKF) v0.2**, an open
+- **The vault follows the [Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) (OKF)**, an open
   format for knowledge bases written by and for agents. Every note has a `type` and a one-line
   `description`, `status` marks a note `draft`, `stable` or `deprecated`, and search ranks
-  deprecated and stale notes lower. A copy of the spec is a note in the vault,
+  deprecated and stale notes lower. The vault declares OKF 0.2; the server reads it by the
+  0.3 rules. A copy of the spec is a note in the vault,
   `reference/okf/SPEC.md`, so agents can read it through MCP.
 - **Authoring rules live in the vault**, in `_conventions.md` files: which `type` goes in which
   folder, frontmatter, tags, links, file names. Agents read them with `get_conventions`, and

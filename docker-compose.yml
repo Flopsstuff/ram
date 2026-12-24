@@ -58,16 +58,9 @@ services:
     command: ["markdown-vault-mcp", "serve", "--transport", "http", "--host", "0.0.0.0", "--port", "8000"]
     env_file:
       - .env
-    environment:
-      PYTHONPATH: /etc/ram/patches   # loads patches/sitecustomize.py (see the mount below)
     volumes:
       - vault-data:/vault                              # the vault: a git clone with git, a plain folder without
       - app-data:/data                                 # FTS index + embeddings + session state (NOT in git)
-      # Startup patch (patches/sitecustomize.py, imported by Python at start via
-      # PYTHONPATH): fills the `index` Gemini's OpenAI-compat endpoint omits on
-      # the first embedding, without which batch indexing dies with TypeError.
-      # Remove both lines once the upstream fix ships.
-      - ./patches:/etc/ram/patches:ro
     # An empty volume may first be filled from the bucket (vault-mirror).
     depends_on:
       vault-mirror:
