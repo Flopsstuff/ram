@@ -68,7 +68,7 @@ by path:
 | Path | Goes to | Login |
 | --- | --- | --- |
 | `/mcp`, `/authorize`, `/token`, `/register`, `/auth/callback`, `/.well-known/...`, `/transfer/...` (upload/download links), `/health` and everything else at the root | `markdown-vault-mcp` | bearer or OAuth, enforced by the server |
-| `/wiki/` | `wiki` (SilverBullet, `SB_URL_PREFIX=/wiki`) | Authelia session, checked by nginx `auth_request` |
+| `/wiki/` | `wiki` (SilverBullet, space bound to `/wiki` in `wiki/server/spaces.json`) | Authelia session, checked by nginx `auth_request` |
 | `/sso/` | `authelia`: login portal + OIDC provider | — |
 | exactly `/` | 302 to `/wiki/` | — |
 
@@ -134,7 +134,7 @@ and `vault-mirror` alike), the switch for the bucket is `BUCKET_NAME`.
     `/auth` is taken by `/auth/callback`.
   - **Paths are passed through unchanged**: nothing strips `/sso` or `/wiki`. Each backend
     knows its own prefix instead: Authelia from the path in `server.address`, SilverBullet from
-    `SB_URL_PREFIX`.
+    its space's `binding.prefix` in `wiki/server/spaces.json`.
   - **No hostname in the file** (`listen 80 default_server`, `server_name _`): it answers for
     whatever host the tunnel sends and passes that `Host` on.
   - **Backend names are resolved at request time**: `resolver 127.0.0.11` (Docker's DNS) plus
@@ -203,7 +203,7 @@ and `vault-mirror` alike), the switch for the bucket is `BUCKET_NAME`.
   - **Two SilverBullet endpoints answer 403 for everybody**, logged in or not, because a
     script in a note runs with the reader's session (both `^~` prefix matches, so no trailing
     trick reaches them): `/wiki/.shell` (runs a command in the wiki's container; also off in
-    SilverBullet itself via `SB_SHELL_BACKEND`, see `wiki`) and `/wiki/.proxy` (makes
+    SilverBullet itself via the space's `shell.enabled: false`, see `wiki`) and `/wiki/.proxy` (makes
     SilverBullet fetch any URL, which from inside the compose network reaches the other
     containers and the host's network). The price of the second: SilverBullet cannot install
     a library from a URL; the wiki's settings come from `wiki/space/` anyway.
@@ -215,7 +215,9 @@ and `vault-mirror` alike), the switch for the bucket is `BUCKET_NAME`.
     every request arrives from cloudflared, so without it all clients would share one limit.
     `okf-maintenance` talks to the server directly and is not limited.
     **The wiki's own settings are exempt** (`map $uri $wiki_limit_key`: an empty key for
-    `/wiki/.fs/CONFIG.md` and `/wiki/.fs/Library/`). SilverBullet's first load fetches every
+    `/wiki/.fs/Library/`, and the `/internal/authz` login subrequest, which otherwise fell under the
+    server-wide `app` limit and turned an exempt request into a 500: since 3.0 the first load
+    also fetches several hundred `Library/Std/` pages). SilverBullet's first load fetches every
     file of the vault at once and runs into the limit; when a settings file was among the
     refused ones, the wiki came up without its fonts and buttons. The notes stay limited on
     purpose, whatever the vault's size: SilverBullet fetches the refused ones again, so the
@@ -266,7 +268,7 @@ and `vault-mirror` alike), the switch for the bucket is `BUCKET_NAME`.
     never reach the vault repo or the agents' index. `sync.sh` rewrites it on every start.
     Without git the same files sit in the server's folder, and only
     `MARKDOWN_VAULT_MCP_NO_ACCESS` keeps them away from agents (see Configuration).
-  - **Wiki settings come from this repo.** `wiki/space/` (`CONFIG.md`: page tree open on the
+  - **Wiki settings come from this repo.** `wiki/space/` (`Library/Config.md`: page tree open on the
     left by default, and a "Log out" command and top-bar button that go to `/sso/logout`,
     since SilverBullet has no login of its own; `Library/wiki-style.md`: fonts) is mounted `:ro` and copied over the wiki's
     folder on every start, in both modes, so edits made through SilverBullet's own settings
@@ -281,16 +283,25 @@ and `vault-mirror` alike), the switch for the bucket is `BUCKET_NAME`.
     directory.
   - It `depends_on` `vault-mirror` being healthy: on the shared volume a restore from the
     bucket has to come before the settings are copied in.
-- **`wiki`** — SilverBullet (**pinned `2.12.1-slim`**, no Chromium) on the same
-  `${WIKI_VOLUME:-wiki-data}` as `wiki-sync`. Pinned
-  because 3.0 moves `CONFIG.md` to `Library/Config.md` and runs `space-lua` only from `Library/`;
-  bump it by hand and check `wiki/space/` still applies. **No auth of its own
-  and no `ports:`**: the only way in is `proxy`, which lets in nobody without an Authelia
-  session. **`SB_URL_PREFIX=/wiki`**: it is served under that path, at
-  `https://<DOMAIN>/wiki/`, and `proxy` passes the path through unchanged. `SB_INDEX_PAGE=README`
-  because the vault has no `index.md`. **`SB_SHELL_BACKEND=off`**: by default SilverBullet runs
-  shell commands in its container for whoever is logged in, a script in a note included, and
-  nothing here needs that (`wiki-sync` does the git work). SilverBullet takes its UID from the owner of `/data`.
+- **`wiki`** — SilverBullet (**pinned `3.0.1-slim`**, no Chromium). Two volumes: the vault
+  folder, `${WIKI_VOLUME:-wiki-data}` (same as `wiki-sync`), at **`/space`**, and its own data
+  folder, the **`wiki-server`** volume, at **`/data`** (server settings, search index, session
+  keys; never in the vault). Since 3.0 there is no single-space mode: the server always reads
+  `spaces.json`/`users.json`/`server.json` from its data folder, and an install without them
+  starts the setup or migration wizard. `wiki-sync` copies them from **`wiki/server/`** on every
+  start (`chmod 600`), before the wiki starts. **`users.json` is `{}`: a server without accounts**,
+  so there is no second login; the one space has `access: write` for every visitor, and the only
+  way in is `proxy`, which lets in nobody without an Authelia session (SilverBullet's own advice
+  for an authentication proxy). **No `ports:`.** The space (`spaces.json`): bound to
+  **`/wiki`** (`binding.prefix`), served at `https://<DOMAIN>/wiki/`, and `proxy` passes the path
+  through unchanged; `indexPage: README` because the vault has no `index.md`;
+  **`shell.enabled: false`**: otherwise SilverBullet runs shell commands in its container for
+  whoever is let in, a script in a note included, and nothing here needs that (`wiki-sync` does
+  the git work). `server.json` turns the runtime API and SilverBullet's MCP endpoint off, and
+  `SB_UPDATE_CHECK=0` the daily update check (it reports to a Dashboard nobody sees; the
+  Dashboard's `/.dashboard` is not routed by `proxy` at all). Bump the image by hand and check
+  `wiki/space/` and `wiki/server/` still apply. SilverBullet takes its UID from the owner of `/data`,
+  which `wiki-sync` gives to the owner of the vault folder.
   With git that is root (owner of the fresh `wiki-data` volume), same as `wiki-sync`, so files
   from either side stay writable by both. On the shared volume it is 1000, the server's user, for the same
   reason: both write the same files.
@@ -492,7 +503,7 @@ for the runner (it reads the secret, not git).
 - **The `/sso` and `/wiki` prefixes are each written in more than one file, and the copies must
   agree.** `/sso`: `server.address` in `authelia/configuration.yml`, the `/sso/` locations in
   `proxy/nginx.conf`, and `MARKDOWN_VAULT_MCP_OIDC_CONFIG_URL` in `.env` (plus `authelia_url`
-  in the session cookie block). `/wiki`: `SB_URL_PREFIX` in `docker-compose.yml` and the
+  in the session cookie block). `/wiki`: `binding.prefix` in `wiki/server/spaces.json` and the
   `/wiki/` locations in `proxy/nginx.conf` (plus `default_redirection_url`). Two of these files
   are gitignored, so a change of prefix also means new `DOTENV` / `AUTHELIA_CONFIG` secrets.
 - **`proxy/nginx.conf` carries no hostname.** It is committed and this repo is public; it
