@@ -1,0 +1,22 @@
+{
+  "ram-wiki": {
+    "name": "ram wiki",
+    "folder": "/space",
+    "binding": {
+      "prefix": "/wiki"
+    },
+    "access": "write",
+    "readOnly": false,
+    "shell": {
+      "enabled": false,
+      "whitelist": []
+    },
+    "indexPage": "README",
+    "description": "ram wiki",
+    "themeColor": "#fcfcfd",
+    "headHtml": "",
+    "spaceIgnore": "",
+    "logPush": false,
+    "revisions": "managed"
+  }
+}

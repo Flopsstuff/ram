@@ -6,7 +6,7 @@ pageDecoration:
 # Configuration
 
 Settings of the ram wiki. This file comes from the infra repo (`wiki/space/`):
-wiki-sync copies it into the wiki's clone on every start, so an edit made here
+wiki-sync copies it into the wiki's folder on every start, so an edit made here
 in the browser is overwritten by the next deploy. It is excluded from the vault
 repo (`.git/info/exclude`), so agents never see it.
 

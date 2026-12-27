@@ -49,7 +49,7 @@ refuse() { log "$*"; sleep "$RETRY"; exit 1; }
 
 # Wiki settings and style from the infra repo (wiki/space/, mounted read-only):
 # copied over on every start, so the repo is their source of truth. With git
-# they land only on excluded paths (CONFIG.md, Library/), never in the vault
+# they land only on excluded paths (Library/), never in the vault
 # repo. The copies go to the folder's owner, so SilverBullet, which runs as
 # that user, can still write next to them (libraries it installs).
 copy_settings() {
@@ -59,7 +59,21 @@ copy_settings() {
   for item in /etc/wiki/space/* /etc/wiki/space/.[!.]*; do
     [ -e "$item" ] && chown -R "$owner" "$DIR/$(basename "$item")"
   done
+  # Settings from 2.x lived in CONFIG.md at the root; 3.x reads
+  # Library/Config.md and would rename a leftover copy over ours.
+  rm -f "$DIR/CONFIG.md"
   log "wiki settings copied in"
+}
+
+# SilverBullet's server settings (wiki/server/: the one space at /wiki, no
+# accounts, shell off) go to its own data folder, outside the vault, owned like
+# the vault folder: SilverBullet takes its user from this folder's owner.
+copy_server() {
+  [ -d /etc/wiki/server ] && [ -d /server ] || return 0
+  cp /etc/wiki/server/*.json /server/
+  chmod 600 /server/*.json
+  chown -R "$(stat -c %u:%g "$DIR")" /server
+  log "wiki server settings copied in"
 }
 
 rm -f "$READY"
@@ -76,6 +90,7 @@ if [ -z "$URL" ]; then
     chown -R "${PUID:-1000}:${PGID:-1000}" "$DIR"
   fi
   copy_settings
+  copy_server
   touch "$READY"
   log "running without git on the server's volume; nothing to sync"
   while :; do sleep 3600; done
@@ -118,6 +133,7 @@ _plug/
 EOF
 
 copy_settings
+copy_server
 touch "$READY"
 
 # Rebase local commits onto the remote, then push. Returns non-zero, with the
