@@ -443,7 +443,7 @@ Re-check alpha with `bench/` plus a staging run if the model changes),
 `okf_version` 0.2, but since 7.0 the server reads every bundle by OKF 0.3 rules; a copy of the spec is a plain
 vault note, `reference/okf/SPEC.md`, so MCP-only agents can `read` it: every note has a `type`, `status` is OKF lifecycle only and workflow state
 lives in `state`, `index.md`/`log.md` are reserved. `on` adds ~205 units to the instructions, so
-`INSTRUCTIONS_EXTRA` must stay around 600 units to keep the total under 2,048. `OKF_WRITE` stays
+`INSTRUCTIONS_EXTRA` must stay under about 700 units to keep the total under 2,048. `OKF_WRITE` stays
 off: it re-serialises the whole frontmatter on every edit. Since 8.0 it only stamps provenance
 anyway; `index.md` upkeep is its own grant (`OKF_MAINTAIN_INDEX` + `OKF_GENERATED_INDEXES`),
 left unset because `okf-maintenance` regenerates the indexes through `okf_generate_index`, which
